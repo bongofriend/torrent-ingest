@@ -10,8 +10,8 @@ import (
 
 	"github.com/bongofriend/torrent-ingest/config"
 	"github.com/bongofriend/torrent-ingest/models"
+	"github.com/bongofriend/torrent-ingest/utils"
 	"github.com/lrstanley/go-ytdlp"
-	cp "github.com/otiai10/copy"
 )
 
 var (
@@ -50,21 +50,14 @@ func configureForMusic() *ytdlp.Command {
 	return ytdlp.New().
 		PrintJSON().
 		ExtractAudio().
-		AudioFormat("mp3").
+		AudioFormat("aac").
 		NoKeepVideo().
 		NoOverwrites().
 		EmbedThumbnail().
 		EmbedMetadata().
 		Continue().
-		ProgressFunc(100*time.Millisecond, func(prog ytdlp.ProgressUpdate) {
-			fmt.Printf( //nolint:forbidigo
-				"%s @ %s [eta: %s] :: %s\n",
-				prog.Status,
-				prog.PercentString(),
-				prog.ETA(),
-				prog.Filename,
-			)
-		})
+		ExtractorArgs("youtube:player_client=android")
+
 }
 
 func configureForVideo() *ytdlp.Command {
@@ -76,15 +69,7 @@ func configureForVideo() *ytdlp.Command {
 		EmbedChapters().
 		EmbedMetadata().
 		EmbedThumbnail().
-		ProgressFunc(100*time.Millisecond, func(prog ytdlp.ProgressUpdate) {
-			fmt.Printf( //nolint:forbidigo
-				"%s @ %s [eta: %s] :: %s\n",
-				prog.Status,
-				prog.PercentString(),
-				prog.ETA(),
-				prog.Filename,
-			)
-		})
+		ExtractorArgs("youtube:player_client=android")
 }
 
 func NewYtlDlpService(pathConfig config.PathConfig) YtdlpService {
@@ -133,7 +118,7 @@ func (y ytdlpService) Start(ctx context.Context) {
 }
 
 func (y ytdlpService) handleDownload(ctx context.Context, job AddDownloadRequest) error {
-	log.Printf("Downloading Yotube URL %s as %s for media category %s", job.Url, job.UrlType, job.Category)
+	log.Printf("Downloading Youtube URL %s as %s for media category %s", job.Url, job.UrlType, job.Category)
 	workingDir, err := os.MkdirTemp("", "ytldlp*")
 	if err != nil {
 		return err
@@ -154,33 +139,9 @@ func (y ytdlpService) handleDownload(ctx context.Context, job AddDownloadRequest
 	if err != nil {
 		return err
 	}
-	y.copyDownloads(workingDir, job)
-	log.Printf("Finished downloading Yotube URL %s as %s for media category %s", job.Url, job.UrlType, job.Category)
+	if err := utils.CopyRecursive(y.pathConfig, job.Category, workingDir); err != nil {
+		return err
+	}
+	log.Printf("Finished downloading Youtube URL %s as %s for media category %s", job.Url, job.UrlType, job.Category)
 	return nil
-}
-
-func (y ytdlpService) copyDownloads(downloadPath string, job AddDownloadRequest) {
-	var dest string
-	switch job.Category {
-	case models.Audiobook:
-		dest = y.pathConfig.Destinations.Audiobooks
-	case models.Anime:
-		dest = y.pathConfig.Destinations.Anime
-	case models.Series:
-		dest = y.pathConfig.Destinations.Series
-	case models.Movies:
-		dest = y.pathConfig.Destinations.Movie
-	case models.Music:
-		dest = y.pathConfig.Destinations.Music
-	default:
-		log.Printf("Unknown category %s for download %s", job.Category, job.Url)
-		return
-	}
-	if len(dest) == 0 {
-		log.Printf("No destination configured for category %s, skipping download %s", job.Category, job.Url)
-		return
-	}
-	if err := cp.Copy(downloadPath, dest); err != nil {
-		log.Print(err)
-	}
 }

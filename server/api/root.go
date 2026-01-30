@@ -19,18 +19,16 @@ func Run(ctx context.Context, appConfig config.AppConfig) {
 
 	signalChan := make(chan os.Signal, 1)
 	signal.Notify(signalChan, syscall.SIGABRT, syscall.SIGINT)
+
+	printConfig(appConfig)
 	transmissionClient, err := torrent.NewTransmissionClient(appConfig.Torrent.Transmission)
 	if err != nil {
 		log.Fatal(err)
 	}
-
-	printConfig(appConfig)
-
 	torrentProcessor := torrent.NewFinishedTorrentProcessor(transmissionClient, appConfig.Paths)
+	ytdlpService := ytdlp.NewYtlDlpService(appConfig.Paths)
 	appContext, cancel := context.WithCancel(context.Background())
 	wg := &sync.WaitGroup{}
-
-	ytdlpService := ytdlp.NewYtlDlpService(appConfig.Paths)
 
 	wg.Add(1)
 	go func() {
@@ -54,7 +52,7 @@ func Run(ctx context.Context, appConfig config.AppConfig) {
 	log.Printf("Signal received: %s", sig)
 	cancel()
 
-	shutdownContext, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	shutdownContext, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	go func() {
 		<-shutdownContext.Done()
 		err := shutdownContext.Err()
@@ -64,7 +62,7 @@ func Run(ctx context.Context, appConfig config.AppConfig) {
 	}()
 
 	wg.Wait()
-	cancel()
+	shutdownCancel()
 }
 
 func printConfig(appConfig config.AppConfig) {
