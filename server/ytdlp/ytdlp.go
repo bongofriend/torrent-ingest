@@ -59,7 +59,7 @@ func configureForMusic() *ytdlp.Command {
 		EmbedThumbnail().
 		EmbedMetadata().
 		Continue().
-		ExtractorArgs("youtube:player_client=tv").
+		ExtractorArgs("youtube:player_client=default").
 		ProgressFunc(100*time.Millisecond, func(prog ytdlp.ProgressUpdate) {
 			fmt.Printf( //nolint:forbidigo
 				"%s @ %s [eta: %s] :: %s\n",
@@ -81,7 +81,7 @@ func configureForVideo() *ytdlp.Command {
 		EmbedChapters().
 		EmbedMetadata().
 		EmbedThumbnail().
-		ExtractorArgs("youtube:player_client=tv").
+		ExtractorArgs("youtube:player_client=default").
 		ProgressFunc(100*time.Millisecond, func(prog ytdlp.ProgressUpdate) {
 			fmt.Printf( //nolint:forbidigo
 				"%s @ %s [eta: %s] :: %s\n",
