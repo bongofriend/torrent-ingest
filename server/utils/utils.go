@@ -51,11 +51,11 @@ func GetDestinationPath(pathConfig config.PathConfig, category models.MediaCateg
 }
 
 func CopyFile(srcFilePath, destFilePath string, mode fs.FileMode) error {
-	destBasePath := filepath.Base(destFilePath)
+	destBasePath := filepath.Dir(destFilePath)
 	_, err := os.Stat(destBasePath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			if err := os.MkdirAll(destBasePath, mode); err != nil {
+			if err := os.MkdirAll(destBasePath, 0666); err != nil {
 				return err
 			}
 		} else {

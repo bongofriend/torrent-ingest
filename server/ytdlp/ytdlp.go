@@ -43,10 +43,11 @@ type YtdlpService interface {
 type ytdlpCommandFunc func() *ytdlp.Command
 
 type ytdlpService struct {
-	jobChan       chan AddDownloadRequest
-	ytdlpCommands map[models.MediaCategory]ytdlpCommandFunc
-	pathConfig    config.PathConfig
-	wg            *sync.WaitGroup
+	jobChan            chan AddDownloadRequest
+	concurrentJobsChan chan any
+	ytdlpCommands      map[models.MediaCategory]ytdlpCommandFunc
+	pathConfig         config.PathConfig
+	wg                 *sync.WaitGroup
 }
 
 func configureForMusic() *ytdlp.Command {
@@ -61,13 +62,14 @@ func configureForMusic() *ytdlp.Command {
 		Continue().
 		ExtractorArgs("youtube:player_client=default").
 		ProgressFunc(100*time.Millisecond, func(prog ytdlp.ProgressUpdate) {
-			fmt.Printf( //nolint:forbidigo
-				"%s @ %s [eta: %s] :: %s\n",
-				prog.Status,
-				prog.PercentString(),
-				prog.ETA(),
-				prog.Filename,
-			)
+			switch prog.Status {
+			case ytdlp.ProgressStatusFinished:
+				log.Printf("Finished downloading %s", prog.Filename)
+			case ytdlp.ProgressStatusStarting:
+				log.Printf("Started downloading %s", prog.Filename)
+			default:
+
+			}
 		})
 
 }
@@ -83,21 +85,23 @@ func configureForVideo() *ytdlp.Command {
 		EmbedThumbnail().
 		ExtractorArgs("youtube:player_client=default").
 		ProgressFunc(100*time.Millisecond, func(prog ytdlp.ProgressUpdate) {
-			fmt.Printf( //nolint:forbidigo
-				"%s @ %s [eta: %s] :: %s\n",
-				prog.Status,
-				prog.PercentString(),
-				prog.ETA(),
-				prog.Filename,
-			)
+			switch prog.Status {
+			case ytdlp.ProgressStatusFinished:
+				log.Printf("Finished downloading %s", prog.Filename)
+			case ytdlp.ProgressStatusStarting:
+				log.Printf("Started downloading %s", prog.Filename)
+			default:
+
+			}
 		})
 }
 
 func NewYtlDlpService(pathConfig config.PathConfig) YtdlpService {
 	return &ytdlpService{
-		pathConfig: pathConfig,
-		jobChan:    make(chan AddDownloadRequest, maxParallelDownloadLimit),
-		wg:         &sync.WaitGroup{},
+		pathConfig:         pathConfig,
+		jobChan:            make(chan AddDownloadRequest, maxParallelDownloadLimit),
+		concurrentJobsChan: make(chan any, maxDownloadEnqueTimeout),
+		wg:                 &sync.WaitGroup{},
 		ytdlpCommands: map[models.MediaCategory]ytdlpCommandFunc{
 			models.Music:  configureForMusic,
 			models.Series: configureForVideo,
@@ -133,9 +137,13 @@ func (y *ytdlpService) Start(ctx context.Context) {
 			if !ok {
 				return
 			}
+			y.concurrentJobsChan <- struct{}{}
 			y.wg.Add(1)
 			go func() {
-				defer y.wg.Done()
+				defer func() {
+					y.wg.Done()
+					<-y.concurrentJobsChan
+				}()
 				if err := y.handleDownload(ctx, job); err != nil {
 					log.Println(err)
 				}

@@ -99,16 +99,15 @@ func (f *finishedTorrentPostProcessor) handleFinishedTorrent(ctx context.Context
 					return
 				}
 				for _, fi := range t.FileNames {
-					dest := filepath.Join(destBaseDir, fi)
-					src := filepath.Join(f.pathConfig.DownloadBasePath, fi)
-					if err := utils.CopyFile(src, dest, 0x666); err != nil {
-						log.Println(err)
-						return
-					}
-					if err := os.Remove(src); err != nil {
-						log.Println(err)
-						return
-					}
+					func() {
+						dest := filepath.Join(destBaseDir, fi)
+						src := filepath.Join(f.pathConfig.DownloadBasePath, fi)
+						defer os.Remove(src)
+						if err := utils.CopyFile(src, dest, 0x666); err != nil {
+							log.Println(err)
+							return
+						}
+					}()
 				}
 			}()
 		}
