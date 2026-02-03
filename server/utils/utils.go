@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -27,11 +28,7 @@ func (e ErrNoCategoryPathDefined) Error() string {
 	return fmt.Sprintf("No destination configured for category %s. Skipping", e.category)
 }
 
-func CopyRecursive(pathConfig config.PathConfig, category models.MediaCategory, sourceBasePath string) error {
-	return CopyRecursiveWithFileMode(pathConfig, category, sourceBasePath, 0666)
-}
-
-func CopyRecursiveWithFileMode(pathConfig config.PathConfig, category models.MediaCategory, sourceBasePath string, mode os.FileMode) error {
+func GetDestinationPath(pathConfig config.PathConfig, category models.MediaCategory) (string, error) {
 	var dest string
 	switch category {
 	case models.Audiobook:
@@ -45,68 +42,61 @@ func CopyRecursiveWithFileMode(pathConfig config.PathConfig, category models.Med
 	case models.Music:
 		dest = pathConfig.Destinations.Music
 	default:
-		return ErrUnknownCategoryType{category: category}
+		return "", ErrUnknownCategoryType{category: category}
 	}
 	if len(dest) == 0 {
-		return ErrNoCategoryPathDefined{category: category}
+		return "", ErrNoCategoryPathDefined{category: category}
 	}
-	_, err := os.Stat(dest)
-	if err != nil && errors.Is(err, os.ErrNotExist) {
-		if err := os.MkdirAll(dest, mode); err != nil {
-			return err
-		}
-	}
-	return copyRecursiveHelper(sourceBasePath, dest, mode)
+	return dest, nil
 }
 
-func copyRecursiveHelper(sourcePath, destinationPath string, mode os.FileMode) error {
-	sourceFileStat, err := os.Stat(sourcePath)
+func CopyFile(srcFilePath, destFilePath string, mode fs.FileMode) error {
+	destBasePath := filepath.Base(destFilePath)
+	_, err := os.Stat(destBasePath)
 	if err != nil {
-		return err
-	}
-	if sourceFileStat.Mode().IsRegular() {
-		_, err := os.Stat(destinationPath)
-		if err == nil {
-			return nil
-		}
-		destinationFile, err := os.Create(destinationPath)
-		if err != nil {
-			return err
-		}
-		defer destinationFile.Close()
-		sourceFile, err := os.Open(sourcePath)
-		if err != nil {
-			return err
-		}
-		defer sourceFile.Close()
-		if _, err := io.Copy(destinationFile, sourceFile); err != nil {
-			return err
-		}
-		return nil
-	}
-	dirEntries, err := os.ReadDir(sourcePath)
-	if err != nil {
-		return err
-	}
-	for _, e := range dirEntries {
-		destinationDirPath := filepath.Join(destinationPath, filepath.Base(e.Name()))
-		if e.Type().IsDir() {
-			_, err := os.Stat(destinationDirPath)
-			if err != nil {
-				if errors.Is(err, os.ErrNotExist) {
-					if err := os.MkdirAll(destinationDirPath, mode); err != nil {
-						return err
-					}
-				} else {
-					return err
-				}
-
+		if errors.Is(err, fs.ErrNotExist) {
+			if err := os.MkdirAll(destBasePath, mode); err != nil {
+				return err
 			}
-
-		}
-		if err := copyRecursiveHelper(filepath.Join(sourcePath, e.Name()), destinationDirPath, mode); err != nil {
+		} else {
 			return err
 		}
+	}
+	destStat, err := os.Stat(destFilePath)
+	if err == nil {
+		if destStat.IsDir() {
+			if err = os.RemoveAll(destFilePath); err != nil {
+				return err
+			}
+		} else {
+			if err := os.Remove(destFilePath); err != nil {
+				return err
+			}
+		}
+	}
+	srcFile, err := os.Open(srcFilePath)
+	if err != nil {
+		return err
+	}
+	defer srcFile.Close()
+	destFile, err := os.Create(destFilePath)
+	if err != nil {
+		return err
+	}
+	defer destFile.Close()
+	if _, err := io.Copy(destFile, srcFile); err != nil {
+		return err
 	}
 	return nil
+}
+
+func CopyDirectory(srcPath, destPath string) error {
+	srcStat, err := os.Stat(srcPath)
+	if err != nil {
+		return err
+	}
+	if !srcStat.IsDir() {
+		return fmt.Errorf("not a directory: %s", srcPath)
+	}
+	return os.CopyFS(destPath, os.DirFS(srcPath))
 }

@@ -91,6 +91,7 @@ func handleTorrentFile(transmissionClient torrent.TransmissionClient) http.Handl
 	return func(w http.ResponseWriter, r *http.Request) {
 		queryValue := r.URL.Query().Get(mediaCategoryQueryParam)
 		if len(queryValue) == 0 {
+			log.Print("No media category found in request")
 			http.Error(w, badRequestMessage, http.StatusBadRequest)
 			return
 		}

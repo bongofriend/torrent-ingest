@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/bongofriend/torrent-ingest/config"
@@ -21,6 +22,7 @@ var (
 const (
 	maxParallelDownloadLimit int           = 5
 	maxDownloadEnqueTimeout  time.Duration = 3 * time.Second
+	maxYtdlpRequestTimeout   time.Duration = 120 * time.Second
 )
 
 type AddDownloadRequest struct {
@@ -44,6 +46,7 @@ type ytdlpService struct {
 	jobChan       chan AddDownloadRequest
 	ytdlpCommands map[models.MediaCategory]ytdlpCommandFunc
 	pathConfig    config.PathConfig
+	wg            *sync.WaitGroup
 }
 
 func configureForMusic() *ytdlp.Command {
@@ -56,7 +59,16 @@ func configureForMusic() *ytdlp.Command {
 		EmbedThumbnail().
 		EmbedMetadata().
 		Continue().
-		ExtractorArgs("youtube:player_client=android")
+		ExtractorArgs("youtube:player_client=tv").
+		ProgressFunc(100*time.Millisecond, func(prog ytdlp.ProgressUpdate) {
+			fmt.Printf( //nolint:forbidigo
+				"%s @ %s [eta: %s] :: %s\n",
+				prog.Status,
+				prog.PercentString(),
+				prog.ETA(),
+				prog.Filename,
+			)
+		})
 
 }
 
@@ -69,13 +81,23 @@ func configureForVideo() *ytdlp.Command {
 		EmbedChapters().
 		EmbedMetadata().
 		EmbedThumbnail().
-		ExtractorArgs("youtube:player_client=android")
+		ExtractorArgs("youtube:player_client=tv").
+		ProgressFunc(100*time.Millisecond, func(prog ytdlp.ProgressUpdate) {
+			fmt.Printf( //nolint:forbidigo
+				"%s @ %s [eta: %s] :: %s\n",
+				prog.Status,
+				prog.PercentString(),
+				prog.ETA(),
+				prog.Filename,
+			)
+		})
 }
 
 func NewYtlDlpService(pathConfig config.PathConfig) YtdlpService {
-	return ytdlpService{
+	return &ytdlpService{
 		pathConfig: pathConfig,
 		jobChan:    make(chan AddDownloadRequest, maxParallelDownloadLimit),
+		wg:         &sync.WaitGroup{},
 		ytdlpCommands: map[models.MediaCategory]ytdlpCommandFunc{
 			models.Music:  configureForMusic,
 			models.Series: configureForVideo,
@@ -84,7 +106,7 @@ func NewYtlDlpService(pathConfig config.PathConfig) YtdlpService {
 }
 
 // QueueDownload implements YtdlpyService.
-func (y ytdlpService) QueueDownload(ctx context.Context, request AddDownloadRequest) error {
+func (y *ytdlpService) QueueDownload(ctx context.Context, request AddDownloadRequest) error {
 	// Create a context that cancels itself after some time
 	ctxWithTimeout, cancel := context.WithTimeout(ctx, maxDownloadEnqueTimeout)
 	defer cancel()
@@ -97,27 +119,33 @@ func (y ytdlpService) QueueDownload(ctx context.Context, request AddDownloadRequ
 }
 
 // Start implements YtdlpService.
-func (y ytdlpService) Start(ctx context.Context) {
+func (y *ytdlpService) Start(ctx context.Context) {
 	defer func() {
 		close(y.jobChan)
 	}()
 	for {
 		select {
 		case <-ctx.Done():
+			y.wg.Wait()
+			log.Print("ytdlp stopped")
 			return
 		case job, ok := <-y.jobChan:
 			if !ok {
 				return
 			}
-			if err := y.handleDownload(ctx, job); err != nil {
-				log.Println(err)
-				continue
-			}
+			y.wg.Add(1)
+			go func() {
+				defer y.wg.Done()
+				if err := y.handleDownload(ctx, job); err != nil {
+					log.Println(err)
+				}
+			}()
+
 		}
 	}
 }
 
-func (y ytdlpService) handleDownload(ctx context.Context, job AddDownloadRequest) error {
+func (y *ytdlpService) handleDownload(ctx context.Context, job AddDownloadRequest) error {
 	log.Printf("Downloading Youtube URL %s as %s for media category %s", job.Url, job.UrlType, job.Category)
 	workingDir, err := os.MkdirTemp("", "ytldlp*")
 	if err != nil {
@@ -135,11 +163,18 @@ func (y ytdlpService) handleDownload(ctx context.Context, job AddDownloadRequest
 	if job.UrlType != models.Playlist {
 		ytdlpCmd = ytdlpCmd.NoPlaylist()
 	}
-	_, err = ytdlpCmd.Run(ctx, job.Url)
+	timeoutCtx, cancel := context.WithTimeout(ctx, maxYtdlpRequestTimeout)
+	defer cancel()
+	_, err = ytdlpCmd.Run(timeoutCtx, job.Url)
 	if err != nil {
 		return err
 	}
-	if err := utils.CopyRecursive(y.pathConfig, job.Category, workingDir); err != nil {
+	destBase, err := utils.GetDestinationPath(y.pathConfig, job.Category)
+	if err != nil {
+		return err
+	}
+
+	if err := utils.CopyDirectory(workingDir, destBase); err != nil {
 		return err
 	}
 	log.Printf("Finished downloading Youtube URL %s as %s for media category %s", job.Url, job.UrlType, job.Category)
