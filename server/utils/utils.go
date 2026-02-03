@@ -55,7 +55,7 @@ func CopyFile(srcFilePath, destFilePath string, mode fs.FileMode) error {
 	_, err := os.Stat(destBasePath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			if err := os.MkdirAll(destBasePath, 0666); err != nil {
+			if err := os.MkdirAll(destBasePath, mode); err != nil {
 				return err
 			}
 		} else {
