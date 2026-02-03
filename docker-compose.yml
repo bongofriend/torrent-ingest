@@ -1,19 +1,19 @@
 ---
 services:
-  torrent-ingest:
-    build:
-      context: ./server
-      dockerfile: Dockerfile.local
-    entrypoint: ./app --config /etc/config.yml
-    volumes:
-      - ./config.yml:/etc/config.yml:ro
-      - ./data/transmission/downloads/complete:/data/downloads/complete
-      - ./data/audiobooks:/data/audiobooks
-      - ./data/music:/data/music
-    ports:
-      - 81:81
-    environment:
-      - TDLP_DEBUG=true
+  # torrent-ingest:
+  #   build:
+  #     context: ./server
+  #     dockerfile: Dockerfile.local
+  #   entrypoint: ./app --config /etc/config.yml
+  #   volumes:
+  #     - ./config.yml:/etc/config.yml:ro
+  #     - ./data/transmission/downloads/complete:/data/downloads/complete
+  #     - ./data/audiobooks:/data/audiobooks
+  #     - ./data/music:/data/music
+  #   ports:
+  #     - 81:81
+  #   environment:
+  #     - TDLP_DEBUG=true
   transmission:
     image: lscr.io/linuxserver/transmission:latest
     container_name: transmission

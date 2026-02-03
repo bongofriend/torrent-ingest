@@ -39,7 +39,7 @@ func Run(ctx context.Context, appConfig config.AppConfig) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		ytdlpService.Start(ctx)
+		ytdlpService.Start(appContext)
 	}()
 
 	wg.Add(1)
